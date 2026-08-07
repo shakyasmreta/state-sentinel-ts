@@ -1,0 +1,38 @@
+# --- Dependencies & build ---
+node_modules/
+dist/
+*.tsbuildinfo
+
+# --- Package managers ---
+# keep package-lock.json committed for reproducible installs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Secrets & local env ---
+.env
+.env.*
+!.env.example
+
+# --- Engine binary cache (postinstall / local) ---
+.engine-bin/
+bin/state-sentinel-engine
+bin/state-sentinel-engine.exe
+
+# --- Test / coverage ---
+coverage/
+.nyc_output/
+*.lcov
+
+# --- Logs / OS / IDE ---
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# --- Temp e2e ---
+/tmp-ss-*/

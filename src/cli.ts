@@ -45,10 +45,32 @@ function formatSnapshotLine(s: UiSnapshot): string {
         ? pc.yellow(s.band)
         : pc.red(s.band);
   const intent = s.intent_active?.text_preview?.slice(0, 48) ?? "(no intent)";
+  const last = s.timeline?.length
+    ? s.timeline[s.timeline.length - 1]
+    : undefined;
+  const lastBit = last
+    ? pc.dim(` · ${last.kind}: ${String(last.summary).slice(0, 40)}`)
+    : "";
   return (
     `${band} ${s.composite.toFixed(3)}  files=${s.file_count_touched}  ` +
-    `intents=${s.intent_chain_len}  ${pc.dim(intent)}`
+    `intents=${s.intent_chain_len}  ${pc.dim(intent)}${lastBit}`
   );
+}
+
+/** Key that changes when the engine actually observed something new. */
+function snapshotSig(s: UiSnapshot): string {
+  const last = s.timeline?.length
+    ? s.timeline[s.timeline.length - 1]
+    : undefined;
+  return [
+    s.band,
+    s.composite.toFixed(4),
+    s.file_count_touched,
+    s.intent_chain_len,
+    s.updated_at,
+    last?.ts ?? "",
+    last?.summary ?? "",
+  ].join("|");
 }
 
 async function main(): Promise<void> {
@@ -151,23 +173,38 @@ async function main(): Promise<void> {
 
   program
     .command("run")
-    .description("Start engine (RPC) and stream live drift status")
+    .description(
+      "Start engine control-tower TUI (default) or plain status line (--plain)",
+    )
     .option("-p, --path <dir>", "project root", process.cwd())
     .option("--port <n>", "RPC port (default: ephemeral)", "")
     .option("--mock", "mock auth", false)
-    .option("--native-tui", "use engine ratatui instead of TS status", false)
+    .option(
+      "--native-tui",
+      "use engine ratatui TUI (default; kept for compatibility)",
+      true,
+    )
+    .option(
+      "--plain",
+      "plain status-line mode (no full TUI; good for CI/logs)",
+      false,
+    )
     .action(
       async (opts: {
         path: string;
         port: string;
         mock: boolean;
         nativeTui: boolean;
+        plain: boolean;
       }) => {
         banner();
         p.intro("State Sentinel run");
         const projectPath = path.resolve(opts.path);
         await ensureApiKeyInteractive();
         if (opts.mock) process.env.STATE_SENTINEL_AUTH_MODE = "mock";
+
+        // Default product surface = native TUI; --plain keeps old status line.
+        const useTui = !opts.plain;
 
         const s = p.spinner();
         s.start("Starting Rust engine…");
@@ -179,12 +216,12 @@ async function main(): Promise<void> {
             apiKey: process.env.STATE_SENTINEL_API_KEY,
             authMode: (process.env.STATE_SENTINEL_AUTH_MODE as "mock" | "remote") || undefined,
             modelPath: process.env.STATE_SENTINEL_MODEL,
-            nativeTui: opts.nativeTui,
-            inheritStdio: opts.nativeTui,
+            nativeTui: useTui,
+            inheritStdio: useTui,
           });
           s.stop(
-            opts.nativeTui
-              ? "Engine TUI started"
+            useTui
+              ? "Control-tower TUI started (q quit · i intent · ? help)"
               : `Engine ready on http://127.0.0.1:${engine.rpcPort}`,
           );
         } catch (e) {
@@ -197,7 +234,7 @@ async function main(): Promise<void> {
           process.exit(1);
         }
 
-        if (opts.nativeTui) {
+        if (useTui) {
           await new Promise<void>((resolve) => {
             engine!.process.on("exit", () => resolve());
             process.on("SIGINT", async () => {
@@ -213,7 +250,13 @@ async function main(): Promise<void> {
           `RPC: ${pc.cyan(`http://127.0.0.1:${engine.rpcPort}`)}  ·  Ctrl+C to stop`,
         );
         p.log.info(
-          `POST intent: curl -X POST http://127.0.0.1:${engine.rpcPort}/v1/intent -H 'content-type: application/json' -d '{"text":"…"}'`,
+          "Observe-only: Sentinel will not block or rewrite agent edits — it scores drift.",
+        );
+        p.log.info(
+          `POST intent (re-anchor goal): curl -X POST http://127.0.0.1:${engine.rpcPort}/v1/intent -H 'content-type: application/json' -d '{"text":"…"}'`,
+        );
+        p.log.info(
+          "Status: new line on each real change; heartbeat ticks while idle (engine still alive).",
         );
 
         let stopped = false;
@@ -231,13 +274,30 @@ async function main(): Promise<void> {
         process.on("SIGINT", onSig);
         process.on("SIGTERM", onSig);
 
-        // Live status poll
+        // Live status: print a full line when the snapshot changes; otherwise a
+        // small heartbeat so a stable band does not look "stuck/dead".
+        let lastSig = "";
+        let ticksSinceChange = 0;
         for (;;) {
           try {
             const snap = await engine.rpc.snapshot();
-            process.stdout.write(`\r${formatSnapshotLine(snap)}   `);
+            const sig = snapshotSig(snap);
+            const line = formatSnapshotLine(snap);
+            if (sig !== lastSig) {
+              if (lastSig !== "") process.stdout.write("\n");
+              process.stdout.write(line);
+              lastSig = sig;
+              ticksSinceChange = 0;
+            } else {
+              ticksSinceChange += 1;
+              // heartbeat every 5s of unchanged score
+              if (ticksSinceChange % 5 === 0) {
+                process.stdout.write(pc.dim(" ·"));
+              }
+            }
           } catch {
-            process.stdout.write(`\r${pc.yellow("engine not responding…")}   `);
+            process.stdout.write(`\n${pc.yellow("engine not responding…")}`);
+            lastSig = "";
           }
           await new Promise((r) => setTimeout(r, 1000));
         }

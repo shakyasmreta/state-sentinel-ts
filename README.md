@@ -56,10 +56,25 @@ export STATE_SENTINEL_AUTH_MODE=mock
 | `state-sentinel version` | CLI + engine versions |
 | `state-sentinel doctor` | Binary resolution + env |
 | `state-sentinel init -p <path>` | Engine baseline + auth |
-| `state-sentinel run -p <path>` | Start engine, live drift line |
-| `state-sentinel run --native-tui` | Engine ratatui |
+| `state-sentinel run -p <path>` | Start **control-tower TUI** (default) |
+| `state-sentinel run --plain` | Status-line only (CI/logs) |
 | `state-sentinel health --port N` | `GET /v1/health` |
 | `state-sentinel intent --port N "fix UI"` | Evolution feedback |
+
+### TUI keys (default `run`)
+
+| Key | Action |
+|-----|--------|
+| **`p`** | **Paste clipboard as new goal** (best — no retyping) |
+| `g` | Open goal box (clipboard pre-filled if available) |
+| `r` | Refine current goal |
+| `j`/`k` / Tab / `1`–`4` | Navigate |
+| `PgDn` / `PgUp` | Page long lists |
+| `a` | Jump to current goal |
+| `?` | Help |
+| `q` | Quit |
+
+**Even better:** append a line to `.state-sentinel/goals.txt` in the project — same as pasting a goal.
 
 ## Environment
 
@@ -71,6 +86,25 @@ export STATE_SENTINEL_AUTH_MODE=mock
 | `STATE_SENTINEL_MODEL` | MiniLM ONNX dir for engine |
 | `STATE_SENTINEL_DATA` | Engine data root |
 | `STATE_SENTINEL_DEBUG` | Pipe engine logs to stderr |
+
+## Publish to npm (operator)
+
+```bash
+npm login
+npm whoami
+npm run build
+npm pack --dry-run    # review files
+npm publish --access public
+```
+
+Until platform engine packages ship, users must set:
+
+```bash
+export STATE_SENTINEL_ENGINE=/path/to/state-sentinel-engine
+export STATE_SENTINEL_AUTH_MODE=remote   # or mock for local
+export STATE_SENTINEL_AUTH_URL=https://YOUR_AUTH/v1
+export STATE_SENTINEL_API_KEY=ss_live_…
+```
 
 ## Production packaging (later)
 
